@@ -1,0 +1,49 @@
+# Publishes the offline maps of Europe and Asia, and the places nearby for the Americas, as releases of this repository.
+# It runs once, when this file reaches main, and can be started again by hand (Actions, "Publish maps", "Run workflow").
+# The large map files are cut from the Protomaps world map of 2026-12-31; the smaller files come in parts from the branch
+# files/maps-2026-12-31. Every file must match its SHA-256 in maps/2026-12-31.sha256, or nothing is published.
+name: Publish maps
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-maps.yml]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: publish-maps
+env:
+  WORLD: https://build.protomaps.com/20261231.pmtiles
+  DAY: '2026-12-31'
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: files/maps-2026-12-31
+          path: parts
+      - name: Put the smaller files together
+        run: |
+          mkdir out
+          for name in europe-base asia-base americas-nearby; do cat parts/$name.zip.part* > out/$name.zip; done
+      - name: Cut the maps from the world map
+        run: |
+          GOBIN="$PWD/bin" go install github.com/protomaps/go-pmtiles@v1.31.2
+          bin/go-pmtiles extract "$WORLD" out/europe.pmtiles --bbox=-31.5,27,45,72.5 --maxzoom=10
+          bin/go-pmtiles extract "$WORLD" out/asia.pmtiles --bbox=25,-11.5,180,56 --maxzoom=10
+      - name: Check every file
+        run: cd out && sha256sum --check --strict ../maps/$DAY.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          publish() {   # name, title, files
+            tag="maps-$1-$DAY"
+            if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is there already"; return; fi
+            gh release create "$tag" "${@:3}" --target "$GITHUB_SHA" --title "$2 ($DAY)" --notes-file "maps/$1.md"
+          }
+          publish europe 'Map of Europe' out/europe.pmtiles out/europe-base.zip
+          publish asia 'Map of Asia' out/asia.pmtiles out/asia-base.zip
+          publish americas-nearby 'Places nearby: the Americas' out/americas-nearby.zip
