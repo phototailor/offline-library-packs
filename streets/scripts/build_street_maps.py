@@ -1,4 +1,4 @@
-"""Cut the street maps of the Americas (v0.36.0), one file for each state, province or country. See docs/MAPS.md, "Street maps".
+"""Cut the street maps of the Americas (v0.37.0), one file for each state, province or country. See docs/MAPS.md, "Street maps".
 
   python scripts/build_street_maps.py outlines SOURCES                   write scripts/street_areas.geojson again
   python scripts/build_street_maps.py cut OUT --source WORLD [--only puerto-rico us-florida]   cut the files, SHA256SUMS too
