@@ -210,7 +210,8 @@ def main(argv=None):
         raise SystemExit('--name: small letters, digits and "-" only')
     box = tuple(float(x) for x in args.bbox.split(','))
     work = args.work or args.out / 'routes-work'
-    work.mkdir(parents=True, exist_ok=True)
+    for folder in (args.out, work):
+        folder.mkdir(parents=True, exist_ok=True)
     program = work / 'routes'
     subprocess.run([os.environ.get('CXX', 'c++'), '-O2', '-std=c++17', '-o', str(program), str(Path(__file__).with_name('routes.cpp'))], check=True)
     wanted = {}
