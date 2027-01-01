@@ -1,0 +1,41 @@
+# Publishes the roads for directions on the offline map as a release of this repository.
+# It runs once, when this file reaches main, and can be started again by hand (Actions, "Publish roads", "Run workflow").
+# The road file is made from Overture Maps with the program in roads/tools (the same as scripts/build_routes.py and
+# scripts/routes.cpp of Baktun). It must match its SHA-256 in roads/2027-01-01.sha256, or nothing is published.
+name: Publish roads
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-roads.yml]
+  workflow_dispatch:
+  pull_request:          # a rehearsal: makes and checks the file, but publishes nothing
+    paths: [.github/workflows/publish-roads.yml, 'roads/**']
+permissions:
+  contents: write
+concurrency: publish-roads-${{ github.event_name }}
+env:
+  SOURCE: 2026-12-16.0   # Overture keeps a release for about two months
+  DAY: '2027-01-01'
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Make the road file
+        run: |
+          python3 -m venv tools
+          tools/bin/pip -q install pyarrow==27.0.0 fsspec==2026.9.0 aiohttp==3.14.5 requests==2.34.2
+          tools/bin/python roads/tools/build_routes.py out --release "$SOURCE" --name americas --bbox=-170,-56,-30,72 --work work
+          sha256sum out/americas-routes.bin
+          stat -c '%s %n' out/americas-routes.bin
+      - name: Check it
+        run: cd out && sha256sum --check --strict ../roads/$DAY.sha256
+      - name: Publish
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="maps-americas-routes-$DAY"
+          if gh release view "$tag" > /dev/null 2>&1; then echo "$tag is there already"; exit 0; fi
+          gh release create "$tag" out/americas-routes.bin --target "$GITHUB_SHA" --title "Directions: the Americas ($DAY)" --notes-file roads/americas-routes.md
