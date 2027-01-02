@@ -1,0 +1,55 @@
+# Publishes the street maps of the Americas as a release of this repository: 78 files, 21.5 GB.
+# It runs once, when this file reaches main, and can be started again by hand (Actions, "Publish street maps", "Run workflow").
+# The files are cut from the Protomaps world map of 2027-01-01 with the program in streets/scripts (the same as in Baktun).
+# Each must match its SHA-256 in streets/2027-01-01.sha256. They go into a draft first; it becomes public when all are there.
+# Protomaps keeps a daily world map for about a week.
+name: Publish street maps
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/publish-streets.yml]
+  workflow_dispatch:
+  pull_request:          # a rehearsal: makes and checks every file, but publishes nothing
+    paths: [.github/workflows/publish-streets.yml, 'streets/**']
+permissions:
+  contents: write
+concurrency: publish-streets-${{ github.event_name }}
+env:
+  WORLD: https://build.protomaps.com/20270101.pmtiles
+  DAY: '2027-01-01'
+  GOTOOLCHAIN: go1.27.5   # another Go packs the same map into different bytes, and the check below then fails
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the program that cuts maps
+        run: GOBIN="$PWD/bin" go install github.com/protomaps/go-pmtiles@v1.31.2
+      - name: Cut, check and, on main, publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUBLISH: ${{ github.event_name != 'pull_request' }}
+        run: |
+          set -euo pipefail
+          tag="maps-streets-$DAY"
+          if [ "$PUBLISH" = true ]; then
+            state=$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null || echo none)
+            if [ "$state" = false ]; then echo "$tag is there already"; exit 0; fi
+            if [ "$state" = none ]; then
+              gh release create "$tag" --draft --target "$GITHUB_SHA" --title "Street maps of the Americas ($DAY)" --notes-file streets/streets.md
+            fi
+          fi
+          # A few at a time: the computer has no room for all of them together.
+          sed 's/.*  streets-//; s/\.pmtiles$//' "streets/$DAY.sha256" | xargs -n 4 | while read -r areas; do
+            rm -rf out
+            python3 streets/scripts/build_street_maps.py cut out --source "$WORLD" --pmtiles bin/go-pmtiles --only $areas < /dev/null
+            for area in $areas; do grep "  streets-$area\.pmtiles$" "streets/$DAY.sha256"; done > wanted
+            (cd out && sha256sum --check --strict ../wanted)
+            if [ "$PUBLISH" = true ]; then gh release upload "$tag" out/*.pmtiles --clobber < /dev/null; fi
+          done
+          if [ "$PUBLISH" = true ]; then
+            count=$(gh release view "$tag" --json assets --jq '.assets | length')
+            [ "$count" = "$(wc -l < "streets/$DAY.sha256")" ]
+            gh release edit "$tag" --draft=false
+          fi
